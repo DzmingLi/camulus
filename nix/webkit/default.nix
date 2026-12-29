@@ -36,13 +36,7 @@ emacsPackages.trivialBuild {
   buildInputs = [ webkitgtk_4_1 glib gtk3 gobject-introspection ];
   patches = [ ./main-thread-finalizer.patch mainThreadApiPatch ];
 
-  ## Upstream Makefile hardcodes `LIBS = gtk+-3.0 webkit2gtk-4.0`, but
-  ## nixpkgs only ships webkit2gtk-4.1 now (4.0 dropped). API differences
-  ## are minimal (mostly libsoup2 → libsoup3 ABI), so just rewrite the pkg name.
   postPatch = ''
-    substituteInPlace Makefile \
-      --replace-fail 'webkit2gtk-4.0' 'webkit2gtk-4.1'
-
     ## 删掉开发者 scratch 和需要外部依赖的可选模块，避免 emacsWithPackages
     ## 的 native-compile pass 把它们也编一遍：
     ##   tests.el                   —— 顶层引用 ~/git/... 撞 /homeless-shelter
@@ -98,41 +92,18 @@ emacsPackages.trivialBuild {
       --replace-fail "(org-link-set-parameters \"webkit\" :store #'webkit-org-store-link)" \
                      "(with-eval-after-load 'ol (org-link-set-parameters \"webkit\" :store #'webkit-org-store-link))"
 
-    ## Reduce the WebKit resource cache.  This is not a memory limit and does
-    ## not repair native reference/descriptor leaks.  The terminate function
-    ## below is available to callers for explicit process recycling.
+    ## Use WebKit's smaller resource cache for inline media.
     substituteInPlace webkit-module.c \
       --replace-fail 'WebKitWebContext *context = webkit_web_context_new ();' \
                      'WebKitWebContext *context = webkit_web_context_new ();
   webkit_web_context_set_cache_model (context, WEBKIT_CACHE_MODEL_DOCUMENT_VIEWER);'
-
-    ## A2a. 新增 webkit_terminate_web_process（仿 webkit_reload）：杀掉 webview
-    ## 的 web process，下次 load 自动重起，透明释放累积内存、webview 不死。
-    substituteInPlace webkit-module.c \
-      --replace-fail 'webkit_reload (emacs_env *env, ptrdiff_t n, emacs_value *args, void *ptr)' \
-                     'webkit_terminate_web_process (emacs_env *env, ptrdiff_t n, emacs_value *args, void *ptr)
-{
-  Client *c = get_client (env, args[0]);
-  if (c != NULL)
-    webkit_web_view_terminate_web_process (c->view);
-  return Qnil;
-}
-
-static emacs_value
-webkit_reload (emacs_env *env, ptrdiff_t n, emacs_value *args, void *ptr)'
-
-    ## A2b. 注册到 elisp 名 webkit--terminate-web-process。
-    substituteInPlace webkit-module.c \
-      --replace-fail '  mkfn (env, 1, 1, webkit_reload, "webkit--reload", "", NULL);' \
-                     '  mkfn (env, 1, 1, webkit_reload, "webkit--reload", "", NULL);
-  mkfn (env, 1, 1, webkit_terminate_web_process, "webkit--terminate-web-process", "", NULL);'
   '';
 
   ## trivialBuild 默认 buildPhase 是 batch-byte-compile *.el，会跑两次（先它，
   ## 后 make 我们要的）。覆盖：先 make 出 webkit-module.so，再 byte-compile。
   buildPhase = ''
     runHook preBuild
-    make
+    make LIBS="gtk+-3.0 webkit2gtk-4.1"
     emacs -L . --batch \
       --eval "(setq byte-compile-error-on-warn nil)" \
       -f batch-byte-compile *.el
