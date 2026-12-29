@@ -13,7 +13,7 @@ type P.payload += Douban_liked of string * D.reaction
 let pending : int String.Table.t = String.Table.create ()
 let confirmed : (int * D.reaction) String.Table.t = String.Table.create ()
 let redraw () =
- List.iter(Buffer.all_live()) ~f:(fun buffer->Current_buffer.set_temporarily Sync buffer ~f:(fun()->
+ List.iter(Buffer.all_live()) ~f:(fun buffer->Current_buffer.set_temporarily buffer ~f:(fun()->
   if truth(call "derived-mode-p"[sym "camulus-reader-article-mode"]) && String.equal(text(get "camulus-reader--backend-key"))"douban" then
    run "camulus-reader--render" []))
 let prepare ~notify:_ =
@@ -60,7 +60,7 @@ let install_protocol () =
   (match event with
    | P.Data(request,Douban_liked(id,reaction)) when Option.equal Int.equal (Hashtbl.find pending id)(Some request.id)->
      Hashtbl.set confirmed ~key:id ~data:(barrier,reaction);
-     List.iter(Buffer.all_live()) ~f:(fun buffer->Current_buffer.set_temporarily Sync buffer ~f:(fun()->
+     List.iter(Buffer.all_live()) ~f:(fun buffer->Current_buffer.set_temporarily buffer ~f:(fun()->
       if truth(call "derived-mode-p"[sym "camulus-reader-article-mode"]) && String.equal(text(get "camulus-reader--backend-key"))"douban" && not(truth(get "camulus-reader--archive")) then
        let table=get "camulus-reader--messages" in let item=call "gethash"[s id;table] in
        if truth item then run "puthash"[s id;overlay item reaction;table]));

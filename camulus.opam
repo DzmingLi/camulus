@@ -8,10 +8,10 @@ homepage: "https://github.com/DzmingLi/camulus"
 bug-reports: "https://github.com/DzmingLi/camulus/issues"
 dev-repo: "git+https://github.com/DzmingLi/camulus.git"
 depends: [
-  "ocaml" {>= "5.3" & < "5.4"}
-  "dune" {>= "3.11"}
-  "ecaml" {= "v0.17.0"}
-  "ppx_jane" {>= "v0.17" & < "v0.18"}
+  "ocaml" {>= "5.4.0" & < "5.5"}
+  "dune" {>= "3.17.0"}
+  "ecaml" {= "v0.18~preview.133.03+642"}
+  "ppx_jane" {= "v0.18~preview.133.03+642"}
   "saturn" {>= "1.0.0" & < "2.0.0"}
   "jsonfeed" {= "1.1.0"}
   "syndic" {= "1.8.0"}

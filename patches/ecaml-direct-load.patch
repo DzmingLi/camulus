@@ -1,0 +1,16 @@
+--- a/src/dump.ml
++++ b/src/dump.ml
+@@ -25,4 +25,5 @@
+ (* This defconst will only be defined by the dump; if it's not defined, we weren't loaded
+    from a dump. *)
++let loaded_from_dump = Current_buffer0.variable_is_defined (Symbol.intern "ecaml-dumped")
+ let ecaml_dumping = Sys.getenv "ECAML_DUMPING" |> Option.is_some
+ let should_eval_when_dumping = am_running_test
+@@ -46,5 +47,6 @@
+     princ [%string ";; defined by %{here.pos_fname}\n"];
+     pp (make_form ()))
+-  else if (not !in_module_initialization)
++  else if (not loaded_from_dump)
++          || (not !in_module_initialization)
+           || should_eval_when_dumping
+           || !allow_dump_override

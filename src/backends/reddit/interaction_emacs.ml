@@ -8,7 +8,7 @@ let vote_label message=
  let status=call "nth"[i 1;state]in
  mark^(if Value.eq status(sym "pending")then " pending"else if Value.eq status(sym "rejected")then " failed"else if Value.eq status(sym "uncertain")then " unknown"else "")
 let redraw _id=
- List.iter(Buffer.all_live())~f:(fun buffer->Current_buffer.set_temporarily Sync buffer ~f:(fun()->
+ List.iter(Buffer.all_live())~f:(fun buffer->Current_buffer.set_temporarily buffer ~f:(fun()->
   if String.is_prefix(text(get "camulus-reader--backend-key"))~prefix:"reddit:"then
    if truth(call "derived-mode-p"[sym "camulus-reader-article-mode"])then run "camulus-reader--render"[]
    else if truth(call "derived-mode-p"[sym "camulus-reader-feed-mode"]) && truth(call "hash-table-p"[get "camulus-reader--rows"])then

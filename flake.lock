@@ -34,6 +34,23 @@
         "type": "github"
       }
     },
+    "janestreet-opam": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1793728426,
+        "narHash": "sha256-2TKgQ962CEYGFNqKhom7CZRftUDrBbP8FrJVMZCTXT4=",
+        "owner": "janestreet",
+        "repo": "opam-repository",
+        "rev": "87ecbc30f3d92fc813c83c76a8f0155f83e8e8c3",
+        "type": "github"
+      },
+      "original": {
+        "owner": "janestreet",
+        "ref": "master",
+        "repo": "opam-repository",
+        "type": "github"
+      }
+    },
     "mirage-opam-overlays": {
       "flake": false,
       "locked": {
@@ -200,6 +217,7 @@
     },
     "root": {
       "inputs": {
+        "janestreet-opam": "janestreet-opam",
         "nixpkgs": "nixpkgs",
         "opam-nix": "opam-nix"
       }

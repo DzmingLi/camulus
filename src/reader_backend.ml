@@ -167,7 +167,7 @@ let configured_groups () =
   List.filter_map (registered_group_entries ()) ~f:(fun entry ->
     Option.bind (group_backend entry) ~f:(fun _ ->
       try Some (resolve_group entry) with Invalid_argument _ -> None))
-let in_buffer value f=Current_buffer.set_temporarily Sync (Buffer.of_value_exn value) ~f
+let in_buffer value f=Current_buffer.set_temporarily (Buffer.of_value_exn value) ~f
 let live v=truth(call "buffer-live-p"[v])
 let message fmt args=run "message"(s fmt::args)
 let user_error reason=run "user-error"[s "%s";s reason]
@@ -185,8 +185,8 @@ let hook ?(local=false) name command=run "add-hook"[sym name;sym command;nil;b l
 let bind map key command=run "define-key"[map;call "kbd"[s key];sym command]
 let mode name parent title header=
  ignore(Major_mode.define_derived_mode (Symbol.intern name) [%here] ~docstring:"Camulus backend view."
-  ~parent:(Major_mode.find_or_wrap_existing [%here] (Symbol.intern parent)) ~mode_line:title
-  ~initialize:(Returns Value.Type.unit,(fun()->local "header-line-format"(s header))) () : (module Major_mode.S))
+  ~parent:(Major_mode.find_or_wrap_existing ~here:[%here] (Symbol.intern parent)) ~mode_line:title
+  ~initialize:(fun () -> local "header-line-format" (s header)) () : Major_mode.t)
 let data_path env fallback name=
  let root=call "getenv"[s env] in
  call "expand-file-name"[s("camulus/"^name);if truth root then root else call "expand-file-name"[s fallback]]

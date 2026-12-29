@@ -10,7 +10,8 @@ type Protocol.work += Read_content of {
   source : string; id : string; target : CS.target;
   thread_contains_bodies : bool; work : Protocol.work option;
 }
-external open_channel : Value.t -> Os.file_descr = "ecaml_probe_open_channel"
+(* Ecaml uses this primitive internally for Async's own wakeup pipe. *)
+external open_channel : Value.t -> Os.file_descr = "ecaml_open_channel"
 
 let owner_thread = Host_thread.id (Host_thread.self ())
 let ensure_ui () =

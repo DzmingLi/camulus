@@ -5,8 +5,12 @@
     opam-nix.url = "github:tweag/opam-nix";
     opam-nix.inputs.nixpkgs.follows = "nixpkgs";
     opam-nix.inputs.opam-repository.url = "github:ocaml/opam-repository/7b5e9a2b084fe7ff750c4a9449289065ef9f9216";
+    janestreet-opam = {
+      url = "github:janestreet/opam-repository/master";
+      flake = false;
+    };
   };
-  outputs = { self, nixpkgs, opam-nix }:
+  outputs = { self, nixpkgs, opam-nix, janestreet-opam }:
     let
       inherit (nixpkgs) lib;
       systems = [ "x86_64-linux" "aarch64-linux" "aarch64-darwin" ];
@@ -18,16 +22,24 @@
           baseNameOf path != "_build" && lib.cleanSourceFilter path type;
       };
       scopes = forSystems (system:
-        let pkgs = nixpkgs.legacyPackages.${system};
-        in (opam-nix.lib.${system}.buildOpamProject {
+        let
+          pkgs = nixpkgs.legacyPackages.${system};
+          opam = opam-nix.lib.${system};
+          ocamlVersion = pkgs.ocaml-ng.ocamlPackages_5_4.ocaml.version;
+        in (opam.buildOpamProject {
           inherit pkgs;
-          resolveArgs.env.sys-ocaml-version = pkgs.ocaml-ng.ocamlPackages_5_3.ocaml.version;
-        } "camulus" source { ocaml-system = "5.3.0"; }).overrideScope
+          repos = [ janestreet-opam opam.opamRepository ];
+          # markup's dev-only coverage tool needs an older ppxlib than OCaml 5.4.
+          resolveArgs = {
+            dev = false;
+            env.sys-ocaml-version = ocamlVersion;
+          };
+        } "camulus" source { ocaml-system = ocamlVersion; }).overrideScope
           (final: prev: {
             ecaml = prev.ecaml.overrideAttrs (old: {
               patches = (old.patches or []) ++ [
                 ./patches/ecaml-domain-finalizers.patch
-                ./patches/ecaml-emacs31-obarray.patch
+                ./patches/ecaml-direct-load.patch
               ];
             });
             eio_posix = prev.eio_posix.overrideAttrs (old: {

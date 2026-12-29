@@ -1,65 +1,108 @@
 --- a/ecaml_value/src/ecaml_stubs.c
 +++ b/ecaml_value/src/ecaml_stubs.c
-@@ -2,7 +2,8 @@
+@@ -1,8 +1,10 @@
+ #include <assert.h>
++#include <pthread.h>
++#include <stdatomic.h>
++#include <stdint.h>
  #include <stdio.h>
  #include <stdlib.h>
  #include <string.h>
 -#include <threads.h>
-+#include <pthread.h>
-+#include <stdatomic.h>
  #include <unistd.h>
  
  #include "emacs-module.h"
-@@ -26,7 +27,7 @@
+@@ -29,7 +31,7 @@
  
     To decrease the chance that it's used outside the Emacs thread, it's
     thread-local. */
 -static thread_local emacs_env *active_env = NULL;
 +static _Thread_local emacs_env *active_env = NULL;
  
- #define CAML_CALLBACK_1 caml_callback
- #define CAML_CALLBACK_2 caml_callback2
-@@ -71,41 +72,52 @@
-    everything that was scheduled. We also free before returning to emacs, since
-    the ocaml gc has possibly run in the meantime and found more emacs values to
-    free.
+ /* [thread_holds_runtime_lock] tracks whether the current thread already holds
+    the OCaml runtime lock because it is inside a call from Emacs to OCaml.  The
+@@ -44,7 +46,7 @@
+    holds the lock, and that Elisp can call back into an Ecaml function.  In that
+    case the nested trampoline must not try to acquire the lock again; the thread
+    already holds it. */
+-static thread_local bool thread_holds_runtime_lock = false;
++static _Thread_local bool thread_holds_runtime_lock = false;
+ 
+ /* Wrappers around releasing/re-acquiring the OCaml runtime lock while calling
+    from OCaml into Emacs (e.g. around [env->funcall]), keeping
+@@ -97,54 +99,84 @@
+   return active_env;
+ }
+ 
+-/* We suspect we can only use env->free_global_ref from inside the emacs thread,
+-   so when the ocaml gc finds out a dead emacs value, we can't just free it
+-   right here since we're possibly not in the emacs thread. Instead we simply
+-   push the values to free in a stack, and then anytime emacs calls us, we free
+-   everything that was scheduled. We also free before returning to emacs, since
+-   the ocaml gc has possibly run in the meantime and found more emacs values to
+-   free.
 -   The use of these variables must be protected by the ocaml runtime lock. */
-+   The queue is protected independently of OCaml domain locks.
-+   Never call Emacs while holding this mutex. */
- static emacs_value *to_free = NULL;
- static long to_free_size = 0;
- static long to_free_index = 0;
--static long num_emacs_free_scheduled = 0;
--static long num_emacs_free_performed = 0;
-+static _Atomic long num_emacs_free_scheduled = 0;
-+static _Atomic long num_emacs_free_performed = 0;
+-static emacs_value *to_free = NULL;
+-static long to_free_size = 0;
+-static long to_free_index = 0;
++/* The GC can finalize an Emacs value on any OCaml domain. Domain locks
++   do not protect this shared stack. Only the Emacs thread may release the
++   global references. Never call Emacs or OCaml while holding this mutex. */
 +static pthread_mutex_t to_free_mutex = PTHREAD_MUTEX_INITIALIZER;
++static struct pending_refs {
++  emacs_value *data;
++  size_t length;
++  size_t capacity;
++} to_free;
+ static long num_emacs_free_scheduled = 0;
+ static long num_emacs_free_performed = 0;
+-static long num_emacs_root_allocated = 0;
++
++/* Allocations do not take the stack lock. Stats can be read on any domain. */
++static _Atomic long num_emacs_root_allocated = 0;
  
  CAMLprim value ecaml_num_emacs_free_scheduled(value unit) {
    (void)unit;
 -  return Val_long(num_emacs_free_scheduled);
-+  return Val_long(atomic_load(&num_emacs_free_scheduled));
++  pthread_mutex_lock(&to_free_mutex);
++  long count = num_emacs_free_scheduled;
++  pthread_mutex_unlock(&to_free_mutex);
++  return Val_long(count);
  }
  
  CAMLprim value ecaml_num_emacs_free_performed(value unit) {
    (void)unit;
 -  return Val_long(num_emacs_free_performed);
-+  return Val_long(atomic_load(&num_emacs_free_performed));
++  pthread_mutex_lock(&to_free_mutex);
++  long count = num_emacs_free_performed;
++  pthread_mutex_unlock(&to_free_mutex);
++  return Val_long(count);
+ }
+ 
+ CAMLprim value ecaml_num_emacs_root_allocated(value unit) {
+   (void)unit;
+-  return Val_long(num_emacs_root_allocated);
++  return Val_long(atomic_load_explicit(&num_emacs_root_allocated, memory_order_relaxed));
  }
  
  static void push_to_free(emacs_value v) {
-+  pthread_mutex_lock(&to_free_mutex);
-   if (to_free_size == to_free_index) {
-     to_free_size = 2 * to_free_size + 1;
+-  if (to_free_size == to_free_index) {
+-    to_free_size = 2 * to_free_size + 1;
 -    to_free = realloc(to_free, sizeof(emacs_value) * to_free_size);
-+    emacs_value *grown = realloc(to_free, sizeof(emacs_value) * to_free_size);
-+    if (grown == NULL) abort();
-+    to_free = grown;
-   }
-   to_free[to_free_index] = v;
-   to_free_index++;
--  num_emacs_free_scheduled++;
-+  atomic_fetch_add(&num_emacs_free_scheduled, 1);
+-  }
+-  to_free[to_free_index] = v;
+-  to_free_index++;
++  pthread_mutex_lock(&to_free_mutex);
++  if (to_free.length == to_free.capacity) {
++    if (to_free.capacity > (SIZE_MAX / sizeof(emacs_value) - 1) / 2) abort();
++    size_t capacity = 2 * to_free.capacity + 1;
++    emacs_value *data = realloc(to_free.data, sizeof(emacs_value) * capacity);
++    if (data == NULL) abort();
++    to_free.data = data;
++    to_free.capacity = capacity;
++  }
++  to_free.data[to_free.length++] = v;
+   num_emacs_free_scheduled++;
 +  pthread_mutex_unlock(&to_free_mutex);
  }
  
@@ -72,29 +115,40 @@
 -    }
 -  }
 +  if (env == NULL) return;
++
 +  pthread_mutex_lock(&to_free_mutex);
-+  emacs_value *batch = to_free;
-+  long count = to_free_index;
-+  to_free = NULL;
-+  to_free_size = to_free_index = 0;
-+  pthread_mutex_unlock(&to_free_mutex);
-+  for (long i = 0; i < count; i++) {
-+    env->free_global_ref(env, batch[i]);
-+    atomic_fetch_add(&num_emacs_free_performed, 1);
++  if (to_free.length == 0) {
++    pthread_mutex_unlock(&to_free_mutex);
++    return;
 +  }
-+  free(batch);
++  struct pending_refs batch = to_free;
++  to_free = (struct pending_refs){0};
++  pthread_mutex_unlock(&to_free_mutex);
++
++  /* Concurrent finalizers enqueue into the next batch. */
++  for (size_t i = batch.length; i > 0; i--) {
++    env->free_global_ref(env, batch.data[i - 1]);
++  }
++
++  pthread_mutex_lock(&to_free_mutex);
++  num_emacs_free_performed += batch.length;
++  /* Reuse the allocation unless a new stack has already been built. */
++  if (to_free.data == NULL) {
++    to_free.data = batch.data;
++    to_free.capacity = batch.capacity;
++    batch.data = NULL;
++  }
++  pthread_mutex_unlock(&to_free_mutex);
++  free(batch.data);
  }
  
  // extract wrapped emacs_value. also lvalue.
-@@ -772,3 +784,11 @@
-     caml_failwith("tried to project a NULL user pointer");
-   CAMLreturn(*((value *)data));
- }
-+
-+/* Emacs >= 28: caller owns the resulting fd. Used only on the UI thread. */
-+CAMLprim value ecaml_probe_open_channel(value process) {
-+  CAMLparam1(process);
-+  emacs_env *env = ecaml_active_env_or_die();
-+  int fd = env->open_channel(env, emacs_of_ocaml(env, process));
-+  CAMLreturn(Val_int(fd));
-+}
+@@ -211,7 +243,7 @@
+     v = Val_long(env->extract_integer(env, val));
+   } else {
+     v = caml_alloc_custom(&emacs_value_ops, sizeof(emacs_value), 0, 1);
+-    num_emacs_root_allocated += 1;
++    atomic_fetch_add_explicit(&num_emacs_root_allocated, 1, memory_order_relaxed);
+     Emacs_val(v) = env->make_global_ref(env, val);
+   }
+   CAMLreturn(v);

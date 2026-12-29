@@ -7,7 +7,11 @@ Camulus 提供统一的内容模型、时间线、回复树、已读状态和收
 * 开发构建
 在仓库根目录运行 =nix develop -c dune build src/camulus_native.so= 构建原生模块。产物位于 =_build/default/src/=。
 
+运行 =nix develop -c dune runtest=，用批处理 Emacs 加载原生模块，检查首页快捷键、页眉点击、后台通知和会话重启。测试使用临时数据库。
+
 运行 =nix build .#emacs-camulus= 构建 ELPA 包。Nix 使用 opam-nix 构建 OCaml 依赖，并应用 Ecaml / Eio 的宿主适配补丁。
+
+Camulus 使用 OCaml 5.4。=flake.lock= 锁定 Jane Street 的开发包仓库，[[../camulus.opam][camulus.opam]] 选择同一批次的 Ecaml 和 =ppx_jane=。当前 [[https://github.com/janestreet/opam-repository/blob/87ecbc30f3d92fc813c83c76a8f0155f83e8e8c3/packages/ecaml/ecaml.v0.18~preview.133.03+642/opam][Ecaml 包]] 对应上游 =master= 的 [[https://github.com/janestreet/ecaml/commit/f9862813c0a78dd930d1e77e1650a3c7ad16eb43][f986281]]。下次升级时运行 =nix flake update janestreet-opam=，同步修改两个包的版本号，再核对[[*宿主与媒体][宿主补丁]]。
 
 flake 按目标平台分别生成依赖和原生模块。=mkEmacsPackage= 通过传入的 Emacs 包集确定目标。opam-nix 在求值时运行依赖解析器，跨平台构建需配置目标平台的 Nix builder。Linux 包引入 WebKitGTK，macOS 包默认使用外部浏览器播放正文视频。
 
@@ -242,10 +246,9 @@ Refile 在标记阶段为条目解析归档目的地。公共规则可选择收�
 * 宿主与媒体
 [[../src/host_stubs.c][host_stubs.c]] 写通知管道时处理 SIGPIPE。需要创建外部进程的适配模块通过宿主接入 Emacs 的进程接口。
 
-升级 [[../camulus.opam][camulus.opam]] 中的依赖时，按目标版本逐项核对 [[../patches/][宿主补丁]]。
-
-- Ecaml v0.17.0 用 =vectorp= 检查 =obarray=。目标版本改用 =obarrayp= 后，可移除 =ecaml-emacs31-obarray.patch= 并验证模块能在 Emacs 31 加载。
-- =ecaml-domain-finalizers.patch= 同时保护多个 domain 共享的待释放队列，并为 [[../src/runtime_ui.ml][runtime_ui.ml]] 提供 =ecaml_probe_open_channel=。这两项可分别验证。前者要求每个全局引用恰好释放一次，后者要求后台任务能通过管道唤醒 Emacs。
+- Ecaml 已使用 =obarrayp= 检查标准符号表。[[../src/runtime_ui.ml][runtime_ui.ml]] 直接绑定 Ecaml 内部的 C 函数 =ecaml_open_channel=。升级时需验证模块能在 Emacs 31 加载，后台任务能通过管道唤醒 Emacs。
+- Camulus 直接加载原生模块。[[../patches/ecaml-direct-load.patch][直接加载补丁]] 让 Ecaml 在没有预生成 Elisp 定义时立即注册命令和模式，供 Camulus 在初始化时设置键位。
+- [[../patches/ecaml-domain-finalizers.patch][终结器补丁]] 保护多个 domain 共享的待释放队列。只有 Emacs 线程调用 =free_global_ref=，每个全局引用应恰好释放一次。
 - Eio POSIX 1.6 启动时会设置 SIGPIPE 和 SIGCHLD 的处理方式。=eio-host-signals.patch= 让 [[../src/runtime.ml][runtime.ml]] 通过 =~manage_signals:false= 将这两个信号留给 Emacs 处理。
 
 [[../src/reader_media.ml][reader_media.ml]] 按需加载 WebKit，管理阅读界面里的内联视频。Emacs 阅读界面负责正文、图片与媒体的呈现。

@@ -16,7 +16,7 @@ let list=Value.list
 let values v=Value.to_list_exn v ~f:Fn.id
 let bv=Buffer.to_value
 let current ()=Current_buffer.get ()
-let in_buffer buffer f=Current_buffer.set_temporarily Sync buffer ~f
+let in_buffer buffer f=Current_buffer.set_temporarily buffer ~f
 let writable f=Current_buffer.set_value_temporarily Sync
   (Var.create (Symbol.intern "inhibit-read-only") Value.Type.bool) true ~f
 type media={key:string;url:string;poster:string;mutable marker:Value.t;

@@ -1,0 +1,6 @@
+(rule
+ (alias runtest)
+ (deps ../src/camulus_native.so ../lisp/camulus.el ecaml-smoke.el)
+ (action
+  (run emacs -Q --batch -L ../src -L ../lisp -l ecaml-smoke.el
+   -f ert-run-tests-batch-and-exit)))
