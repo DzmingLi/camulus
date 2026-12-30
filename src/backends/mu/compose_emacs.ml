@@ -83,9 +83,9 @@ let writing_backend buffer = {
 }
 let open_composer data window=
  let key=field "key"data in
- let existing=List.find(Buffer.all_live())~f:(fun buffer->Current_buffer.set_temporarily Sync buffer ~f:(fun()->Value.equal(get "camulus-mail-draft-key")key))in
+ let existing=List.find(Buffer.all_live())~f:(fun buffer->Current_buffer.set_temporarily buffer ~f:(fun()->Value.equal(get "camulus-mail-draft-key")key))in
  let buffer=Option.value_or_thunk existing ~default:(fun()->Buffer.create ~name:"*Mail draft*")in
- if Option.is_none existing then Current_buffer.set_temporarily Sync buffer ~f:(fun()->
+ if Option.is_none existing then Current_buffer.set_temporarily buffer ~f:(fun()->
   run "message-mode"[];
   Point.insert(String.substr_replace_all(text(field "source"data))~pattern:"\r\n"~with_:"\n");
   run "goto-char"[call "point-min"[]];

@@ -34,6 +34,22 @@
         "type": "github"
       }
     },
+    "jane-street": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1793728426,
+        "narHash": "sha256-2TKgQ962CEYGFNqKhom7CZRftUDrBbP8FrJVMZCTXT4=",
+        "owner": "janestreet",
+        "repo": "opam-repository",
+        "rev": "87ecbc30f3d92fc813c83c76a8f0155f83e8e8c3",
+        "type": "github"
+      },
+      "original": {
+        "owner": "janestreet",
+        "repo": "opam-repository",
+        "type": "github"
+      }
+    },
     "mirage-opam-overlays": {
       "flake": false,
       "locked": {
@@ -172,8 +188,8 @@
       "original": {
         "owner": "ocaml",
         "repo": "opam-repository",
-        "type": "github",
-        "rev": "7b5e9a2b084fe7ff750c4a9449289065ef9f9216"
+        "rev": "7b5e9a2b084fe7ff750c4a9449289065ef9f9216",
+        "type": "github"
       }
     },
     "opam2json": {
@@ -200,6 +216,7 @@
     },
     "root": {
       "inputs": {
+        "jane-street": "jane-street",
         "nixpkgs": "nixpkgs",
         "opam-nix": "opam-nix"
       }

@@ -10,7 +10,7 @@ src/backends/reddit/COPYING.
 The Zhihu signing implementation also includes MIT-licensed code; its
 copyright and permission notice are included below.
 
-The Ecaml patches in patches/ modify Ecaml (Jane Street, MIT license).
+The Ecaml patch in patches/ modifies Ecaml (Jane Street, MIT license).
 The Eio patch modifies Eio (ISC license, with additional BSD-3-Clause
 portions). Their upstream license notices are included in
 patches/ecaml-LICENSE.md and patches/eio-LICENSE.md.

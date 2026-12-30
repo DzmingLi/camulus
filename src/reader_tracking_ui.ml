@@ -197,10 +197,10 @@ let install ~on_changed=
  List.iter["filter";"rows";"after";"request";"generation";"busy";"error"]~f:(fun name->
    variable(prefix^name)nil;run "make-variable-buffer-local"[sym(prefix^name)]);
  ignore(Major_mode.define_derived_mode(Symbol.intern "camulus-tracking-mode")[%here]
-   ~docstring:"Manage the backend's remote topic tracking state." ~parent:(Major_mode.find_or_wrap_existing [%here](Symbol.intern "tabulated-list-mode"))
+   ~docstring:"Manage the backend's remote topic tracking state." ~parent:(Major_mode.find_or_wrap_existing (Symbol.intern "tabulated-list-mode"))
    ~mode_line:"Remote tracking"
-   ~initialize:(Returns Value.Type.unit,(fun()->
-     List.iter["kill-buffer-hook";"change-major-mode-hook"]~f:(fun hook->run "add-hook"[sym hook;lambda0(fun()->cancel ();nil);nil;sym "t"]))) ():(module Major_mode.S));
+   ~initialize:(fun () ->
+     List.iter["kill-buffer-hook";"change-major-mode-hook"]~f:(fun hook->run "add-hook"[sym hook;lambda0(fun()->cancel ();nil);nil;sym "t"])) () : Major_mode.t);
  Defun.defun(Symbol.intern "camulus-manage-subscriptions")[%here]
    ~docstring:"Open the remote subscription panel for SOURCE, optionally selecting VIEW."
    ~interactive:No_arg (Returns Value.Type.unit)

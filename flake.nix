@@ -2,11 +2,15 @@
   description = "Camulus: OCaml 5 / Ecaml reader built with opam-nix";
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    jane-street = {
+      url = "github:janestreet/opam-repository";
+      flake = false;
+    };
     opam-nix.url = "github:tweag/opam-nix";
     opam-nix.inputs.nixpkgs.follows = "nixpkgs";
     opam-nix.inputs.opam-repository.url = "github:ocaml/opam-repository/7b5e9a2b084fe7ff750c4a9449289065ef9f9216";
   };
-  outputs = { self, nixpkgs, opam-nix }:
+  outputs = { self, nixpkgs, opam-nix, jane-street }:
     let
       inherit (nixpkgs) lib;
       systems = [ "x86_64-linux" "aarch64-linux" "aarch64-darwin" ];
@@ -18,16 +22,21 @@
           baseNameOf path != "_build" && lib.cleanSourceFilter path type;
       };
       scopes = forSystems (system:
-        let pkgs = nixpkgs.legacyPackages.${system};
-        in (opam-nix.lib.${system}.buildOpamProject {
+        let
+          pkgs = nixpkgs.legacyPackages.${system};
+          ocamlVersion = pkgs.ocaml-ng.ocamlPackages_5_4.ocaml.version;
+          on = opam-nix.lib.${system};
+        in (on.buildOpamProject {
           inherit pkgs;
-          resolveArgs.env.sys-ocaml-version = pkgs.ocaml-ng.ocamlPackages_5_3.ocaml.version;
-        } "camulus" source { ocaml-system = "5.3.0"; }).overrideScope
+          repos = [ jane-street on.opamRepository ];
+          # Lambda Soup's dev-only coverage tool requires an older ppxlib.
+          resolveArgs.dev = false;
+          resolveArgs.env.sys-ocaml-version = ocamlVersion;
+        } "camulus" source { ocaml-system = ocamlVersion; }).overrideScope
           (final: prev: {
             ecaml = prev.ecaml.overrideAttrs (old: {
               patches = (old.patches or []) ++ [
                 ./patches/ecaml-domain-finalizers.patch
-                ./patches/ecaml-emacs31-obarray.patch
               ];
             });
             eio_posix = prev.eio_posix.overrideAttrs (old: {

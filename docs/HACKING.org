@@ -7,7 +7,11 @@ Camulus 提供统一的内容模型、时间线、回复树、已读状态和收
 * 开发构建
 在仓库根目录运行 =nix develop -c dune build src/camulus_native.so= 构建原生模块。产物位于 =_build/default/src/=。
 
-运行 =nix build .#emacs-camulus= 构建 ELPA 包。Nix 使用 opam-nix 构建 OCaml 依赖，并应用 Ecaml / Eio 的宿主适配补丁。
+运行 =nix build .#emacs-camulus= 构建 ELPA 包。Nix 使用 opam-nix 和 OCaml 5.4 构建依赖。=flake.lock= 锁定 Jane Street 的开发版 opam 仓库，仓库中的 Ecaml 包指定上游源码提交及校验和。升级时运行 =nix flake update jane-street=，并将 =camulus.opam= 中的 Ecaml 和 ppx_jane 同步到该快照的版本。
+
+Ecaml 已提供 =obarrayp= 检查和 =ecaml_open_channel=。保留的 [[../patches/ecaml-domain-finalizers.patch][Ecaml 补丁]] 保护跨域共享的回收队列：各 OCaml 域可以并发提交引用，只有 Emacs 线程在解锁后释放引用。Eio 的信号适配补丁独立应用。
+
+上游默认在构建时导出 Lisp 定义。Camulus 在加载原生模块时读取用户路径、创建模式并立即绑定键位，不能等到加载结束后才定义键位表。因此 =camulus_native.ml= 在注册命令前调用 =Dump.For_testing.allow_calls_after_module_initialization ()=，让 Ecaml 立即求值。升级后需在独立的 Emacs 进程中验证模块加载、主页快捷键及工作域启停，单独编译无法发现初始化顺序问题。
 
 flake 按目标平台分别生成依赖和原生模块。=mkEmacsPackage= 通过传入的 Emacs 包集确定目标。opam-nix 在求值时运行依赖解析器，跨平台构建需配置目标平台的 Nix builder。Linux 包引入 WebKitGTK，macOS 包默认使用外部浏览器播放正文视频。
 

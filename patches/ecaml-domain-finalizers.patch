@@ -10,22 +10,32 @@
  #include <unistd.h>
  
  #include "emacs-module.h"
-@@ -26,7 +27,7 @@
+@@ -29,7 +30,7 @@
  
     To decrease the chance that it's used outside the Emacs thread, it's
     thread-local. */
 -static thread_local emacs_env *active_env = NULL;
 +static _Thread_local emacs_env *active_env = NULL;
  
- #define CAML_CALLBACK_1 caml_callback
- #define CAML_CALLBACK_2 caml_callback2
-@@ -71,41 +72,52 @@
+ /* [thread_holds_runtime_lock] tracks whether the current thread already holds
+    the OCaml runtime lock because it is inside a call from Emacs to OCaml.  The
+@@ -44,7 +45,7 @@
+    holds the lock, and that Elisp can call back into an Ecaml function.  In that
+    case the nested trampoline must not try to acquire the lock again; the thread
+    already holds it. */
+-static thread_local bool thread_holds_runtime_lock = false;
++static _Thread_local bool thread_holds_runtime_lock = false;
+ 
+ /* Wrappers around releasing/re-acquiring the OCaml runtime lock while calling
+    from OCaml into Emacs (e.g. around [env->funcall]), keeping
+@@ -104,12 +105,14 @@
     everything that was scheduled. We also free before returning to emacs, since
     the ocaml gc has possibly run in the meantime and found more emacs values to
     free.
 -   The use of these variables must be protected by the ocaml runtime lock. */
-+   The queue is protected independently of OCaml domain locks.
-+   Never call Emacs while holding this mutex. */
++   OCaml 5 domains have independent runtime locks. Never call Emacs under
++   this mutex: free_global_ref can re-enter the module. */
++static pthread_mutex_t to_free_mutex = PTHREAD_MUTEX_INITIALIZER;
  static emacs_value *to_free = NULL;
  static long to_free_size = 0;
  static long to_free_index = 0;
@@ -33,33 +43,22 @@
 -static long num_emacs_free_performed = 0;
 +static _Atomic long num_emacs_free_scheduled = 0;
 +static _Atomic long num_emacs_free_performed = 0;
-+static pthread_mutex_t to_free_mutex = PTHREAD_MUTEX_INITIALIZER;
+ static long num_emacs_root_allocated = 0;
  
  CAMLprim value ecaml_num_emacs_free_scheduled(value unit) {
-   (void)unit;
--  return Val_long(num_emacs_free_scheduled);
-+  return Val_long(atomic_load(&num_emacs_free_scheduled));
- }
- 
- CAMLprim value ecaml_num_emacs_free_performed(value unit) {
-   (void)unit;
--  return Val_long(num_emacs_free_performed);
-+  return Val_long(atomic_load(&num_emacs_free_performed));
+@@ -128,23 +131,31 @@
  }
  
  static void push_to_free(emacs_value v) {
 +  pthread_mutex_lock(&to_free_mutex);
    if (to_free_size == to_free_index) {
      to_free_size = 2 * to_free_size + 1;
--    to_free = realloc(to_free, sizeof(emacs_value) * to_free_size);
-+    emacs_value *grown = realloc(to_free, sizeof(emacs_value) * to_free_size);
-+    if (grown == NULL) abort();
-+    to_free = grown;
+     to_free = realloc(to_free, sizeof(emacs_value) * to_free_size);
++    if (to_free == NULL) abort();
    }
    to_free[to_free_index] = v;
    to_free_index++;
--  num_emacs_free_scheduled++;
-+  atomic_fetch_add(&num_emacs_free_scheduled, 1);
+   num_emacs_free_scheduled++;
 +  pthread_mutex_unlock(&to_free_mutex);
  }
  
@@ -70,7 +69,6 @@
 -      env->free_global_ref(env, to_free[to_free_index]);
 -      num_emacs_free_performed++;
 -    }
--  }
 +  if (env == NULL) return;
 +  pthread_mutex_lock(&to_free_mutex);
 +  emacs_value *batch = to_free;
@@ -78,23 +76,11 @@
 +  to_free = NULL;
 +  to_free_size = to_free_index = 0;
 +  pthread_mutex_unlock(&to_free_mutex);
-+  for (long i = 0; i < count; i++) {
-+    env->free_global_ref(env, batch[i]);
-+    atomic_fetch_add(&num_emacs_free_performed, 1);
-+  }
++  while (count != 0) {
++    env->free_global_ref(env, batch[--count]);
++    num_emacs_free_performed++;
+   }
 +  free(batch);
  }
  
  // extract wrapped emacs_value. also lvalue.
-@@ -772,3 +784,11 @@
-     caml_failwith("tried to project a NULL user pointer");
-   CAMLreturn(*((value *)data));
- }
-+
-+/* Emacs >= 28: caller owns the resulting fd. Used only on the UI thread. */
-+CAMLprim value ecaml_probe_open_channel(value process) {
-+  CAMLparam1(process);
-+  emacs_env *env = ecaml_active_env_or_die();
-+  int fd = env->open_channel(env, emacs_of_ocaml(env, process));
-+  CAMLreturn(Val_int(fd));
-+}

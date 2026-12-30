@@ -21,7 +21,7 @@ let request data callback=
  let id=call "camulus-discourse-submit"[data]in hput "camulus-discourse--callbacks"id callback;id
 let callback f=lambda2(fun data reason->f data(if truth reason then Some(text reason)else None);nil)
 let for_readers source f=
- List.iter(Buffer.all_live())~f:(fun buffer->Current_buffer.set_temporarily Sync buffer~f:(fun()->
+ List.iter(Buffer.all_live())~f:(fun buffer->Current_buffer.set_temporarily buffer~f:(fun()->
   if truth(call "derived-mode-p"[sym "camulus-reader-article-mode"]) && Value.equal(get "camulus-reader--backend-key")source then f()))
 (* Discover forum identities for credentials without validating unrelated groups.
    Invalid forum URLs are reported when their group is opened. *)

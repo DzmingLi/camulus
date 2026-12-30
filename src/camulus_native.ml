@@ -5,6 +5,9 @@ open Runtime_ui
 let request_mail = Mu_emacs.submit_operation ~submit:submit_work
 let request_reddit = Reddit_emacs.submit_operation ~submit:submit_work
 let () =
+  (* Camulus defines and uses modes, keymaps and user-specific defaults in the
+     same initialization pass, rather than loading a pre-generated Lisp dump. *)
+  Dump.For_testing.allow_calls_after_module_initialization ();
   defun (Symbol.intern "camulus-firefox-cookies-get") [%here]
     ~docstring:"Return Firefox cookies for HTTPS URL as an alist of string pairs.\nRead camulus-firefox-profile on each call, without starting the reader.\nThis synchronous callback reads only the local database; it does not log in."
     (Returns Value.Type.value)

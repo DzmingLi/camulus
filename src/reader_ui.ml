@@ -30,8 +30,8 @@ let token () = call "make-symbol" [s "reader-view"]
 let buffer () = Current_buffer.get ()
 let bv = Buffer.to_value
 let alive = Buffer.is_live
-let in_buffer buffer f = Current_buffer.set_temporarily Sync buffer ~f
-let writable f = Current_buffer.set_value_temporarily Sync (Var.create (Symbol.intern "inhibit-read-only") Value.Type.bool) true ~f
+let in_buffer buffer f = Current_buffer.set_temporarily buffer ~f
+let writable = Current_buffer.inhibit_read_only
 let point () = Position.to_int (Point.get ())
 let min_point () = Position.to_int (Point.min ())
 let max_point () = Position.to_int (Point.max ())
@@ -230,12 +230,17 @@ let with_bindings vars f =
     | (name,value)::rest -> Current_buffer.set_value_temporarily Sync (Var.create (Symbol.intern name) Value.Type.value) value ~f:(fun () -> loop rest)
   in loop vars
 
+(* Ecaml lambdas are module functions, not interactive commands. *)
+let interactive_callback f =
+  let fn = Function.to_value (Defun.lambda_nullary_nil [%here] f) in
+  list [sym "lambda"; nil; list [sym "interactive"]; list [sym "funcall"; list [sym "quote"; fn]]]
+
 let header_action label activate =
   let map=Keymap.create () in
-  let action=Function.to_value (Defun.lambda_nullary_nil [%here] ~interactive:No_arg (fun () ->
+  let action=interactive_callback (fun () ->
      let event=get "last-input-event" in
      Selected_window.set (Window.of_value_exn (call "posn-window" [call "event-start" [event]]));
-     activate ())) in
+     activate ()) in
   run "define-key" [Keymap.to_value map;vector [sym "header-line";sym "mouse-1"];action];
   propertize (s label) [sym "face";sym "link";sym "mouse-face";sym "highlight";
     sym "help-echo";s label;sym "local-map";Keymap.to_value map]
@@ -272,7 +277,7 @@ let with_image_downloads f =
 
 let body m indent =
   if String.is_empty (text "body" m) && truth (field "html" m) then (
-    let dom=Current_buffer.set_temporarily_to_temp_buffer Sync (fun () ->
+    let dom=Current_buffer.set_temporarily_to_temp_buffer (fun () ->
       Point.insert (text "html" m);call "libxml-parse-html-region" [i (min_point ());i (max_point ())]) in
     let renderers=list (List.map ["pre";"code";"tt"] ~f:(fun tag -> cons (sym tag) (sym "camulus-reader--shr-code"))) in
     let index=ref 0 in
@@ -469,7 +474,7 @@ let timeline_header () =
   run "force-mode-line-update" []
 let home_progress () =
   let pos=get "camulus-reader-home--progress-position" in
-  if truth pos then Current_buffer.save_excursion Sync (fun () -> writable (fun () ->
+  if truth pos then Current_buffer.save_excursion (fun () -> writable (fun () ->
     goto (number pos);
     run "delete-region" [pos;call "line-end-position" []];
     let finished=number(get "camulus-reader-home--done") and total=number(get "camulus-reader-home--total") in
@@ -1166,7 +1171,7 @@ let render_home () =
   let width v=number(call "string-width" [s v.Reader_config.name]) +
     Option.value_map v.key ~default:0 ~f:(fun k -> 3 + number(call "string-width" [s k])) in
   let widest=List.fold visible ~init:0 ~f:(fun n v -> Int.max n (width v)) in
-  let view_command v=Function.to_value (Defun.lambda_nullary_nil [%here] ~interactive:No_arg (fun () -> open_view v)) in
+  let view_command v=interactive_callback (fun () -> open_view v) in
   List.iter !home_views ~f:(fun v -> if not v.show_on_home then
     Option.iter v.key ~f:(fun key -> run "define-key" [map;call "kbd" [s key];view_command v]));
   let shortcut (v:Reader_config.view) =
@@ -1396,8 +1401,8 @@ let mode name parent title columns_ header init =
     local "header-line-format" (s header);
     init () in
   ignore (Major_mode.define_derived_mode (Symbol.intern name) [%here] ~docstring:"Native Ecaml reader view."
-    ~parent:(Major_mode.find_or_wrap_existing [%here] (Symbol.intern parent)) ~mode_line:title
-    ~initialize:(Returns Value.Type.unit,initialize) () : (module Major_mode.S))
+    ~parent:(Major_mode.find_or_wrap_existing (Symbol.intern parent)) ~mode_line:title
+    ~initialize () : Major_mode.t)
 let bind mode_name bindings =
   let map=Keymap.of_value_exn (get (mode_name^"-map")) in
   List.iter bindings ~f:(fun (key,command) -> run "define-key" [Keymap.to_value map;call "kbd" [s key];sym command])
